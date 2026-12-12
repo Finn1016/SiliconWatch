@@ -1,0 +1,12 @@
+[Unit]
+Description=SiliconWatch four daily samples in China Standard Time
+
+[Timer]
+OnCalendar=*-*-* 08,14,20,23:10:00 Asia/Shanghai
+RandomizedDelaySec=120
+AccuracySec=30s
+Persistent=true
+Unit=siliconwatch.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,99 @@
+# 同组仅放可互相替代的规格，match 是用于防止变体漂移的标题正则。
+[settings]
+delay_seconds = 3
+discover_hours = [8,20]
+history_days = 30
+
+[search]
+ram = ["DDR4 32GB 3200", "DDR4 16GB 3200"]
+cpu = ["i5-12400"]
+board = ["B760M DDR4"]
+gpu = ["RTX 5060 Ti 16G"]
+ssd = ["SN7100 1TB"]
+
+[targets]
+"DDR4 3200 16G×2 台式" = 400
+
+[[watch]]
+category = "ram"
+group = "DDR4 3200 16G×2 台式"
+url = "https://item.jd.com/product/M1hhmjdNgZCbjV1Glxne5A.html"
+match = "铭瑄.*16GBX2.*DDR4 3200.*台式"
+sku = "100080948091"
+
+[[watch]]
+category = "ram"
+group = "DDR4 3200 16G×2 台式"
+url = "https://item.jd.com/product/Xcubd9luKjzdaNt_19I8uA.html"
+match = "玖合.*16GBX2.*DDR4 3200.*台式.*星舞"
+sku = "100063208983"
+
+[[watch]]
+category = "ram"
+group = "DDR4 3200 16G×2 台式"
+url = "https://item.jd.com/product/nG1DRRcBphKdbPXQuidUWQ.html"
+match = "玖合.*16GBX2.*DDR4 3200.*台式.*忆界"
+sku = "100049758037"
+
+[[watch]]
+category = "ram"
+group = "金百达 银爵 16G 单条"
+url = "https://item.jd.com/product/hs4hwc0TDfo8XL_t6JvtHw.html"
+match = "金百达.*16GB DDR4 3200.*台式.*银爵"
+sku = "100007177597"
+
+[[watch]]
+category = "gpu"
+group = "RTX 5060 Ti 16GB"
+url = "https://item.jd.com/product/hOGt7ZlCiLa2F3c5YLXwqg.html"
+match = "技嘉.*5060Ti 16G.*风魔"
+sku = "100253509694"
+
+[[watch]]
+category = "gpu"
+group = "RTX 5060 Ti 16GB"
+url = "https://item.jd.com/product/ezHQucBuVrfTUfhB-nBj-Q.html"
+match = "华硕.*TUF.*5060 Ti O16G"
+sku = "100205506088"
+
+[[watch]]
+category = "cpu"
+group = "i5-12400F 散片"
+url = "https://item.jd.com/product/inX_UkIiY9W7XXEzS-4T_Q.html"
+match = "i5 12400F.*散片"
+sku = "10092461550319"
+
+[[watch]]
+category = "cpu"
+group = "i5-12400F 散片"
+url = "https://item.jd.com/product/l2s3ttve5oo6sFDBKVwvWg.html"
+match = "i5 12400F.*散片"
+sku = "10078811625808"
+
+[[watch]]
+category = "board"
+group = "华硕 B760M-K D4"
+url = "https://item.jd.com/product/IM9aHUC74lOExMKzAz3BSg.html"
+match = "华硕.*单主板.*B760M-K D4"
+sku = "10135122986575"
+
+[[watch]]
+category = "board"
+group = "技嘉 B760M K V2 DDR4"
+url = "https://item.jd.com/product/5zeg5NCl3LBetgNRFDIpeg.html"
+match = "技嘉.*B760M K V2 DDR4 单主板"
+sku = "10167476456312"
+
+[[watch]]
+category = "ssd"
+group = "西数 SN7100 1TB"
+url = "https://item.jd.com/product/EuCelsbMaXN4y8VQ3fLZog.html"
+match = "西数SN7100 1TB"
+sku = "10165865451273"
+
+[[watch]]
+category = "ssd"
+group = "西数 SN7100 1TB"
+url = "https://item.jd.com/product/T-poZLvGNc2oUJmn3nff2w.html"
+match = "西数SN7100 1TB"
+sku = "10179225908088"

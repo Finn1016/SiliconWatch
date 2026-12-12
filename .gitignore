@@ -1,0 +1,11 @@
+data/
+*.sqlite*
+*.db*
+*.log
+.env*
+.venv/
+__pycache__/
+*.py[cod]
+watch.local.toml
+out/
+*.pem

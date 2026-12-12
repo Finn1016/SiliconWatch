@@ -1,0 +1,19 @@
+[Unit]
+Description=SiliconWatch public hardware price snapshots
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=siliconwatch
+WorkingDirectory=/home/siliconwatch/SiliconWatch
+ExecStart=/usr/bin/python3 -B -u /home/siliconwatch/SiliconWatch/main.py run
+TimeoutStartSec=12min
+UMask=0077
+MemoryHigh=256M
+MemoryMax=512M
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/siliconwatch/SiliconWatch/data

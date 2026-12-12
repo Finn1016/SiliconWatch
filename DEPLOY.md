@@ -1,0 +1,49 @@
+# SiliconWatch 服务器交接
+
+此版本在 Windows 本机已测试。服务器仍运行旧版，以下步骤由部署者执行。不要修改旧仓库、数据库或历史报表。新版为独立 systemd 系统单元，模板预设 siliconwatch 用户。若主机、用户名或目录变化，先调整模板。
+
+## 1. 准备
+
+仅发布本仓库提交的文件。可使用 git archive 或随附 ZIP。不要复制本机 data、.git、个人配置或 SSH 密钥。确认目标机 /home/siliconwatch/SiliconWatch 不存在，在此独立目录放入源码，使 main.py 直接位于目录下。已有同名项目时先检查内容，避免覆盖，另选版本目录并修改服务模板。
+
+预检时确认 /etc/systemd/system/siliconwatch.service 和 .timer 不存在。以下为目标 Ubuntu 上要执行的命令。先以 siliconwatch 用户操作。
+
+```bash
+cd /home/siliconwatch/SiliconWatch
+/usr/bin/python3 --version
+/usr/bin/python3 -B main.py check
+/usr/bin/python3 -B -m unittest -v
+systemd-analyze calendar '*-*-* 08,14,20,23:10:00 Asia/Shanghai'
+systemd-analyze verify deploy/siliconwatch.service deploy/siliconwatch.timer
+mkdir -m 700 data
+/usr/bin/python3 -B main.py run --discover yes
+```
+
+要求 Python ≥3.11。无需 pip、Playwright 或 Docker。data 目录需归 siliconwatch 所有，先建立才能应用只读服务沙箱。旧版本若正在抓取，错开测试。站点可能因运行网络不同返回验证、登录页或校园网认证。先检查最新 HTML 采集状态、SKU 及原页样本。不要在失效时短时间反复重跑。
+
+## 2. 核验后切换
+
+仅在用户决定切换、目标文件未占用且实测通过时进行。模板使用系统级服务，不依赖用户登录。先核对 systemctl cat price-scraper.timer 与 service，记录原启用状态，保留旧文件以便恢复。
+
+```bash
+sudo cp --no-clobber deploy/siliconwatch.service deploy/siliconwatch.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+systemctl cat siliconwatch.service siliconwatch.timer
+sudo systemctl disable --now price-scraper.timer
+sudo systemctl enable --now siliconwatch.timer
+systemctl list-timers siliconwatch.timer
+```
+
+不需要重启主机。若旧任务还在运行，让它自然完成。若新定时器启用失败，及时恢复原定时器。北京时间 08:10、14:10、20:10、23:10 四次固定标价，每次附加至多约两分钟随机延迟以分散负载。08 和 20 时附带促销搜索。Persistent=true 在机器错过调度后补触发，是否搜索以实际运行小时为准。若修改日程，保持 watch.toml 的 discover_hours 与定时器一致。
+
+## 3. 验收与维护
+
+```bash
+journalctl -u siliconwatch.service -n 60 --no-pager
+systemctl show siliconwatch.service -p Result -p MemoryPeak
+du -sh /home/siliconwatch/SiliconWatch/data
+```
+
+每轮日志最后输出状态和 HTML 文件路径。用 SSH 文件传输取回 HTML 即可，页面可离线筛选。没有长期监听的服务端口。建议首周检查内存峰值、覆盖率与原价差异。256M/512M 是软硬限制，不是服务器实测。报告使用独立文件名，按批次编号选择最近的完成批次。报告会累积，不自动删除。数据库使用 SQLite 持久回滚日志，备份时使用 SQLite 备份功能。
+
+切回旧定时器时先停新 timer，再按之前记录的启用状态恢复旧 timer。保留双方应用和数据。不要同时持续运行两套定时采集。
