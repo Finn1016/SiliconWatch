@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from engine import CN, connect, collect, Fetch
 from sources import CATEGORIES, jobs
 from report import export
+from offers import ingest
 from catalog import rotation, candidates, inspect_product, local_items, subscribe
 from sources import Issue
 
@@ -63,7 +64,7 @@ def lock(path):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["run","check","report","candidates","inspect","subscribe"])
+    p.add_argument("action", choices=["import","run","check","report","candidates","inspect","subscribe"])
     p.add_argument("--config",type=Path,default=ROOT/"watch.toml")
     p.add_argument("--data",type=Path,default=ROOT/"data")
     p.add_argument("--discover",choices=["auto","yes","no"],default="auto")
@@ -72,6 +73,7 @@ def main():
     p.add_argument("--category",choices=CATEGORIES)
     p.add_argument("--sku",help="确认订阅的 SKU，须与商品页一致")
     p.add_argument("--universe",choices=["core","rotate","full"])
+    p.add_argument("--csv",type=Path)
     args = p.parse_args()
     cfg = config(args.config,args.data)
     settings = cfg["settings"]
@@ -85,6 +87,15 @@ def main():
         return 0
     args.data.mkdir(parents=True,exist_ok=True)
     with lock(args.data/"run.lock"), contextlib.closing(connect(args.data/"prices.sqlite3")) as db:
+        if args.action=="import":
+            if not args.csv:
+                p.error("需要 --csv 文件路径")
+            try:
+                with args.csv.open(encoding="utf-8-sig",newline="") as src:
+                    print("新增报价",ingest(db,src))
+            except ValueError as exc:
+                p.error(str(exc))
+            return 0
         if args.action=="candidates":
             for row in candidates(db,rotation(cfg,ROOT,"full",hour)):
                 if not args.category or row["category"]==args.category:

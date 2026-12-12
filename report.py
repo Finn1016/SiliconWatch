@@ -6,6 +6,8 @@ from html import escape as esc
 from statistics import median
 from uuid import uuid4
 from engine import CN
+import time
+from offers import panel
 from market import analyse, intraday
 from sources import CATEGORIES
 
@@ -181,6 +183,7 @@ def render(db,rid,cfg,stats=None):
     <h2>单品走势 · {sum(bool(r['signal']) for r in stats)} 条提醒</h2>
     <p>按同一 SKU 比较。历史指标使用此前完整自然日的每日末次采样，未采样日跳过。30 日中位至少需 3 天，90 日分位至少需 7 天，分位越低价格越靠近低位。</p>
     {compare(stats)}
+    {panel(db,direct,int(time.time()))}
     <h2>固定商品</h2>{table(direct)}
     <h2>待复核</h2>{table(review)}
     <h2>慢慢买 · 本轮促销线索</h2><p>原文可能含会员、起价、限时或历史促销。未计入上方统计。仅发现批次更新。</p>
