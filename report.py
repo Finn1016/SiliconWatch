@@ -6,6 +6,7 @@ from html import escape as esc
 from statistics import median
 from uuid import uuid4
 from engine import CN
+from market import analyse, intraday
 from sources import CATEGORIES
 
 CSS="""
@@ -107,7 +108,24 @@ def table(rows,lead=False):
     return "".join(out)+"</tbody></table></section>"
 
 
-def render(db,rid,cfg):
+def compare(rows):
+    if not rows:
+        return "<p>暂无可比标价</p>"
+    out=['<section><table><tr><th>型号 / SKU</th><th>标价</th><th>较上次</th><th>7日均价</th><th>30日中位</th><th>90日最低</th><th>价格分位</th><th>有效天数</th></tr>']
+    for r in rows:
+        delta = "—" if r["change"] is None else f"{r['change']:+.1f}%"
+        rank = "—" if r["percentile"] is None else f"{r['percentile']:.0f}%"
+        desc = r["signal"] or ("已达标" if r["reached"] else "")
+        out.append(f"""<tr data-cat="{r['category']}"><td><a title="{esc(r['title'])}" href="{esc(r['url'])}" target="_blank" rel="noreferrer">{esc(r['label'])}</a>
+        <small>{esc(r['platform'])} · {esc(r['sku'])}</small><strong>{desc}</strong></td>
+        <td class="cost">{money(r['price'])}</td><td>{delta}</td><td>{money(r['avg7'])}</td><td>{money(r['median30'])}</td>
+        <td>{money(r['min90'])}</td><td>{rank}</td><td>{r['days90']}/90</td></tr>""")
+    return "".join(out)+"</table></section>"
+
+
+def render(db,rid,cfg,stats=None):
+    if stats is None:
+        stats=analyse(db,rid,cfg)
     run=db.execute("SELECT * FROM runs WHERE id=?",(rid,)).fetchone()
     days=cfg["settings"]["history_days"]
     first,series=aggregate(db,rid,days)
@@ -142,13 +160,13 @@ def render(db,rid,cfg):
     stamp=date(run["started"]).strftime("%Y-%m-%d %H:%M")
     msg="" if direct else '<p class="bad">本轮没有有效直采标价，历史点仅供参考。</p>'
     plots=[]
+    midnight=int(date(run['started']).replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
+    ticks, quotes=intraday(db,rid,midnight)
     for cat,label in expected:
-        ticks=list(db.execute("""SELECT r.started, MIN(s.price) AS low, COUNT(s.price) AS n FROM runs r
-            LEFT JOIN samples s ON s.run=r.id AND s.kind='direct' AND s.category=? AND s.label=?
-            WHERE r.finished IS NOT NULL AND r.id<=? AND r.started>=?
-            GROUP BY r.id ORDER BY r.id DESC LIMIT 8""",
-            (cat,label,rid,int(date(run['started']).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()))))
-        cells="".join(f'<td><small>{date(x["started"]):%H:%M} · {x["n"]}件</small>{money(x["low"])}</td>' for x in reversed(ticks))
+        cells=""
+        for ident,started in ticks:
+            low,n=quotes.get((ident,cat,label),(None,0))
+            cells+=f'<td><small>{date(started):%H:%M} · {n}件</small>{money(low)}</td>'
         plots.append(f'<tr data-cat="{cat}"><td>{esc(label)}</td>{cells}</tr>')
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SiliconWatch · {stamp}</title><style>{CSS}</style><main><header>
@@ -160,6 +178,9 @@ def render(db,rid,cfg):
     <div class="grid" style="margin-top:14px">{''.join(cards)}</div>
     <details {'open' if state!='已完成' else ''}><summary>采集状态 · {len(attempts)} 项</summary>{delays}<table>{health}</table></details>
     <details open><summary>今日各批次最低标价 · 最近 8 次</summary><table>{''.join(plots)}</table></details>
+    <h2>单品走势 · {sum(bool(r['signal']) for r in stats)} 条提醒</h2>
+    <p>按同一 SKU 比较。历史指标使用此前完整自然日的每日末次采样，未采样日跳过。30 日中位至少需 3 天，90 日分位至少需 7 天，分位越低价格越靠近低位。</p>
+    {compare(stats)}
     <h2>固定商品</h2>{table(direct)}
     <h2>待复核</h2>{table(review)}
     <h2>慢慢买 · 本轮促销线索</h2><p>原文可能含会员、起价、限时或历史促销。未计入上方统计。仅发现批次更新。</p>
@@ -174,7 +195,16 @@ def export(root,db,rid,cfg):
     out=root/"reports"
     out.mkdir(exist_ok=True)
     base=f"{rid:08d}-{uuid4().hex[:8]}"
-    content=render(db,rid,cfg)
+    stats=analyse(db,rid,cfg)
+    content=render(db,rid,cfg,stats)
+    if stats:
+        with (out/(base+"-trends.csv")).open("x",newline="",encoding="utf-8-sig") as f:
+            writer=csv.writer(f)
+            writer.writerow(["sku","platform","label","price_fen","previous_fen","change_pct","avg7_fen",
+                             "median30_fen","min90_fen","percentile","days90","signal","url"])
+            for r in stats:
+                writer.writerow([safe(r[k]) for k in ("sku","platform","label","price","previous","change",
+                                "avg7","median30","min90","percentile","days90","signal","url")])
     with (out/(base+".csv")).open("x",newline="",encoding="utf-8-sig") as f:
         writer=csv.writer(f)
         rows=db.execute("SELECT * FROM samples WHERE run=? ORDER BY kind,category,price",(rid,))
