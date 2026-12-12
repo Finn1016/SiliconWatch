@@ -13,6 +13,7 @@ from engine import CN, connect, collect, Fetch
 from sources import CATEGORIES, jobs
 from report import export
 from offers import ingest
+from alerts import notify
 from catalog import rotation, candidates, inspect_product, local_items, subscribe
 from sources import Issue
 
@@ -125,7 +126,10 @@ def main():
             rid,status = r
             urls={s[0] for s in db.execute("SELECT url FROM attempts WHERE run=?",(rid,))}
             cfg=rotation(cfg,ROOT,"full",hour,urls)
-        print(status,export(args.data,db,rid,cfg))
+        path = export(args.data,db,rid,cfg)
+        if args.action=="run":
+            notify(db,rid,cfg)
+        print(status,path)
         return int(status=="failed")
 
 

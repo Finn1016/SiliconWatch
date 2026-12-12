@@ -204,10 +204,6 @@ def collect(db,cfg,discover,fetch,clock=time.time):
     if cfg.get("watch") and not valid:
         problems += 1
     status = "failed" if not ok else "partial" if problems else "ok"
-    for label, target in cfg.get("targets",{}).items():
-        for hit in db.execute("""SELECT price,url FROM samples WHERE run=? AND label=?
-                              AND kind='direct' AND price<=? ORDER BY price""",(rid,label,target*100)):
-            print(f"TARGET {label} ¥{hit['price']/100:.2f} {hit['url']}",flush=True)
     db.execute("UPDATE runs SET finished=?,status=? WHERE id=?",(int(clock()),status,rid))
     db.commit()
     return rid,status
