@@ -7,6 +7,7 @@ from urllib import request, error
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
+from catalog import related
 from sources import Issue, page, jobs, deals, fixed
 
 CN = timezone(timedelta(hours=8))
@@ -70,7 +71,7 @@ class Fetch:
         finally:
             self.last[host] = time.monotonic()
 
-    def __call__(self,w):
+    def document(self,w):
         host = w["scope"]
         if host not in self.rules:
             rules = RobotFileParser()
@@ -95,7 +96,12 @@ class Fetch:
             self.delay=max(self.delay,rate.seconds/max(1,rate.requests))
         if self.delay>90:
             raise Issue("SLOW_POLICY")
-        dom = page(self.get(w["url"]))
+        return page(self.get(w["url"]))
+
+    def __call__(self,w):
+        dom = self.document(w)
+        if w.get("discover") and w["scope"]=="item.jd.com":
+            w["related"] = list(related(dom))
         return (deals if w.get("search") else fixed)(dom,w)
 
 
@@ -114,6 +120,9 @@ def connect(path):
       run INTEGER, scope TEXT, category TEXT, label TEXT, sku TEXT, platform TEXT,
       title TEXT, price INTEGER CHECK(price>0), url TEXT, kind TEXT, note TEXT,
       published TEXT, observed INTEGER, PRIMARY KEY(run,scope,sku));
+    CREATE TABLE IF NOT EXISTS candidates(
+      url TEXT PRIMARY KEY, category TEXT, title TEXT, seen INTEGER);
+    CREATE INDEX IF NOT EXISTS attempts_ix ON attempts(run);
     CREATE TABLE IF NOT EXISTS hits(
       run INTEGER,scope TEXT,sku TEXT,task TEXT,PRIMARY KEY(run,scope,sku,task));
     CREATE INDEX IF NOT EXISTS time_ix ON samples(kind,observed,label,price);
@@ -157,6 +166,7 @@ def collect(db,cfg,discover,fetch,clock=time.time):
             state = "WAIT_"+health["state"]
         else:
             try:
+                job["discover"] = discover
                 rows = fetch(job)
                 state = "OK" if rows else "EMPTY"
                 db.execute("INSERT INTO health VALUES(?,?,0,0) ON CONFLICT(scope) DO UPDATE SET state=excluded.state,until=0,failures=0",(scope,state))
@@ -174,6 +184,10 @@ def collect(db,cfg,discover,fetch,clock=time.time):
             except Exception as ex:
                 state = "ERROR_"+type(ex).__name__
         ts = int(clock())
+        if job.get("related"):
+            db.executemany("""INSERT INTO candidates VALUES(?,?,?,?)
+              ON CONFLICT(url) DO UPDATE SET title=excluded.title, category=excluded.category,
+              seen=excluded.seen""", [(*item,ts) for item in job["related"]])
         for row in rows:
             record(db,rid,job,row,ts)
         db.execute("INSERT INTO attempts VALUES(?,?,?,?,?,?,?)",

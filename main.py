@@ -12,13 +12,17 @@ from urllib.parse import urlsplit
 from engine import CN, connect, collect, Fetch
 from sources import CATEGORIES, jobs
 from report import export
+from catalog import candidates, inspect_product, local_items, subscribe
+from sources import Issue
 
 ROOT = Path(__file__).resolve().parent
 
 
-def config(path):
+def config(path, data=None):
     with path.open("rb") as f:
         cfg = tomllib.load(f)
+    if data:
+        cfg.setdefault("watch",[]).extend(local_items(data/"subscriptions"))
     if not 1 <= cfg["settings"]["history_days"] <= 365:
         raise ValueError("history_days 1–365")
     for value in cfg.get("targets",{}).values():
@@ -59,12 +63,16 @@ def lock(path):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["run","check","report"])
+    p.add_argument("action", choices=["run","check","report","candidates","inspect","subscribe"])
     p.add_argument("--config",type=Path,default=ROOT/"watch.toml")
     p.add_argument("--data",type=Path,default=ROOT/"data")
     p.add_argument("--discover",choices=["auto","yes","no"],default="auto")
+    p.add_argument("--url")
+    p.add_argument("--group")
+    p.add_argument("--category",choices=CATEGORIES)
+    p.add_argument("--sku",help="确认订阅的 SKU，须与商品页一致")
     args = p.parse_args()
-    cfg = config(args.config)
+    cfg = config(args.config,args.data)
     settings = cfg["settings"]
     if args.action=="check":
         print(f"配置有效 · {len(cfg.get('watch',[]))} 个固定商品 · "
@@ -72,6 +80,24 @@ def main():
         return 0
     args.data.mkdir(parents=True,exist_ok=True)
     with lock(args.data/"run.lock"), contextlib.closing(connect(args.data/"prices.sqlite3")) as db:
+        if args.action=="candidates":
+            for row in candidates(db,cfg):
+                if not args.category or row["category"]==args.category:
+                    print(row["category"],row["title"],row["url"])
+            return 0
+        if args.action in ("inspect","subscribe"):
+            if not args.url:
+                p.error("需要 --url")
+            try:
+                title,sku,price=inspect_product(db,cfg,args.url,Fetch(settings["delay_seconds"]),datetime.now().timestamp())
+                print(title,sku,f"¥{price/100:.2f}")
+                if args.action=="subscribe":
+                    if (not args.group or not args.category or args.sku!=sku):
+                        p.error("需要 --category、--group 和与实物一致的 --sku")
+                    print(subscribe(args.data,args.url,args.category,args.group,title,sku))
+            except (Issue,ValueError) as exc:
+                p.error(str(exc))
+            return 0
         if args.action == "run":
             discover = args.discover=="yes" or (args.discover=="auto" and
                                                 datetime.now(CN).hour in settings["discover_hours"])
