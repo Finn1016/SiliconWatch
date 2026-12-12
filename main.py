@@ -14,6 +14,7 @@ from sources import CATEGORIES, jobs
 from report import export
 from offers import ingest
 from alerts import notify
+from delivery import bundle
 from catalog import rotation, candidates, inspect_product, local_items, subscribe
 from sources import Issue
 
@@ -75,6 +76,7 @@ def main():
     p.add_argument("--sku",help="确认订阅的 SKU，须与商品页一致")
     p.add_argument("--universe",choices=["core","rotate","full"])
     p.add_argument("--csv",type=Path)
+    p.add_argument("--bundle",action="store_true",help="额外生成报表 ZIP")
     args = p.parse_args()
     cfg = config(args.config,args.data)
     settings = cfg["settings"]
@@ -129,6 +131,8 @@ def main():
         path = export(args.data,db,rid,cfg)
         if args.action=="run":
             notify(db,rid,cfg)
+        if args.bundle:
+            print("ZIP",bundle(path))
         print(status,path)
         return int(status=="failed")
 
