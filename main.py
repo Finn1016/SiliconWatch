@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from engine import CN, connect, collect, Fetch
 from sources import CATEGORIES, jobs
 from report import export
-from catalog import candidates, inspect_product, local_items, subscribe
+from catalog import rotation, candidates, inspect_product, local_items, subscribe
 from sources import Issue
 
 ROOT = Path(__file__).resolve().parent
@@ -71,9 +71,14 @@ def main():
     p.add_argument("--group")
     p.add_argument("--category",choices=CATEGORIES)
     p.add_argument("--sku",help="确认订阅的 SKU，须与商品页一致")
+    p.add_argument("--universe",choices=["core","rotate","full"])
     args = p.parse_args()
     cfg = config(args.config,args.data)
     settings = cfg["settings"]
+    mode = args.universe or settings.get("universe","core")
+    hour = datetime.now(CN).hour
+    if args.action in ("check","run"):
+        cfg=rotation(cfg,ROOT,mode,hour)
     if args.action=="check":
         print(f"配置有效 · {len(cfg.get('watch',[]))} 个固定商品 · "
               f"{sum(map(len,cfg.get('search',{}).values()))} 组搜索")
@@ -81,7 +86,7 @@ def main():
     args.data.mkdir(parents=True,exist_ok=True)
     with lock(args.data/"run.lock"), contextlib.closing(connect(args.data/"prices.sqlite3")) as db:
         if args.action=="candidates":
-            for row in candidates(db,cfg):
+            for row in candidates(db,rotation(cfg,ROOT,"full",hour)):
                 if not args.category or row["category"]==args.category:
                     print(row["category"],row["title"],row["url"])
             return 0
@@ -107,6 +112,8 @@ def main():
             if r is None:
                 raise SystemExit("没有已完成批次")
             rid,status = r
+            urls={s[0] for s in db.execute("SELECT url FROM attempts WHERE run=?",(rid,))}
+            cfg=rotation(cfg,ROOT,"full",hour,urls)
         print(status,export(args.data,db,rid,cfg))
         return int(status=="failed")
 

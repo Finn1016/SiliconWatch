@@ -1,5 +1,6 @@
 # 同组仅放可互相替代的规格，match 是用于防止变体漂移的标题正则。
 [settings]
+universe = "rotate"
 delay_seconds = 3
 discover_hours = [8,20]
 history_days = 30
