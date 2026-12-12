@@ -9,6 +9,9 @@ from engine import CN
 import time
 from offers import panel
 from market import analyse, intraday
+from picker import build
+from catalog import candidates, rotation
+from pathlib import Path
 from sources import CATEGORIES
 
 CSS="""
@@ -200,6 +203,19 @@ def export(root,db,rid,cfg):
     base=f"{rid:08d}-{uuid4().hex[:8]}"
     stats=analyse(db,rid,cfg)
     content=render(db,rid,cfg,stats)
+    root_dir=Path(__file__).resolve().parent
+    links=[]
+    for suffix,title,items in [
+        ("budget","选件与预算",stats),
+        ("candidates","候选商品",candidates(db,rotation(cfg,root_dir,"full",0)))
+    ]:
+        if not items:
+            continue
+        filename=f"{base}-{suffix}.html"
+        with (out/filename).open("x",encoding="utf-8") as f:
+            f.write(build(title,items,suffix=="candidates"))
+        links.append(f'<a href="{filename}">{title} ↗</a>')
+    content=content.replace("<nav>","<nav>"+"".join(links),1)
     if stats:
         with (out/(base+"-trends.csv")).open("x",newline="",encoding="utf-8-sig") as f:
             writer=csv.writer(f)
