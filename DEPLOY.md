@@ -8,7 +8,7 @@
 
 - 先运行 main.py check --universe full 和离线测试，再进行一次轮换实采。确认本机时区参数解析、网络、站点状态、峰值内存和文件权限后再决定切换。
 - 已有定时器时只保留一个实际执行者。模板内 WorkingDirectory、ExecStart、ReadWritePaths 必须匹配版本和数据目录。若沿用旧配置，请明确设置 universe = "rotate"。原库打开前先备份，首次启动会增建表及索引。
-- 需要取回本期完整页面时，在程序目录运行 python3 -B main.py report --bundle，通过 SSH 取回输出的 ZIP 后解压打开 index.html。只带走 HTML 主页面会缺少候选与预算页。
+- 需要取回本期完整页面时，在程序目录运行 python3 -B main.py report --bundle，通过 SSH 取回输出的 ZIP 后解压打开 index.html。完整包应有六件，包含分组汇总 *-groups.csv。缺件时查看标准错误和包内 missing.txt。候选页取自库内累计未订阅的候选，未开启搜索的批次也可能有此页。
 - 通知默认关闭。未获用户单独同意不要启用 Telegram。若检查失败，保留原运行服务，记录具体失败状态。
 
 ## 1. 准备
@@ -43,16 +43,19 @@ sudo systemctl enable --now siliconwatch.timer
 systemctl list-timers siliconwatch.timer
 ```
 
-不需要重启主机。若旧任务还在运行，让它自然完成。若新定时器启用失败，及时恢复原定时器。北京时间 08:10、14:10、20:10、23:10 四次固定标价，每次附加至多约两分钟随机延迟以分散负载。08 和 20 时附带促销搜索。Persistent=true 在机器错过调度后补触发，是否搜索以实际运行小时为准。若修改日程，保持 watch.toml 的 discover_hours 与定时器一致。
+不需要重启主机。若旧任务还在运行，让它自然完成。若新定时器启用失败，及时恢复原定时器。北京时间 08:10、14:10、20:10、23:10 四次固定标价，每次附加至多约两分钟随机延迟以分散负载。第一和第三轮附带促销搜索。Persistent=true 在机器错过调度后补触发，程序按启动时最近已到的计划时刻选轮次和搜索策略。若延迟跨过下一次计划，无法从启动时间还原原轮次，可用 python3 -B main.py check --slot 1 预览，再用 run --slot 1 指定补跑。轮次为 1–4。若修改日程，保持 watch.toml 的 slot_times、discover_hours 与定时器一致，默认无需更改 timer。
 
 ## 3. 验收与维护
 
 ```bash
 journalctl -u siliconwatch.service -n 60 --no-pager
-systemctl show siliconwatch.service -p Result -p MemoryPeak
+systemctl show siliconwatch.service -p Result
+journalctl -u siliconwatch.service --no-pager -g 'peak_rss_kib=' -n 8
 du -sh /home/siliconwatch/SiliconWatch/data
 ```
 
-每轮日志最后输出状态和 HTML 文件路径。用 SSH 文件传输取回 HTML 即可，页面可离线筛选。没有长期监听的服务端口。建议首周检查内存峰值、覆盖率与原价差异。256M/512M 是软硬限制，不是服务器实测。报告使用独立文件名，按批次编号选择最近的完成批次。报告会累积，不自动删除。数据库使用 SQLite 持久回滚日志，备份时使用 SQLite 备份功能。
+Linux 下 run 在 Python 正常退出时向标准错误记录 peak_rss_kib，单位 KiB，表示当前进程的峰值常驻内存。oneshot 结束后 cgroup 可能已回收，MemoryPeak 可能为空。进程被强制终止时可能没有这行日志，需同时查看退出状态和系统日志。若已安装 GNU time，独立验收时也可将第 1 节的采集命令改为 `/usr/bin/time -v /usr/bin/python3 -B main.py run --discover yes`，查看 Maximum resident set size。两者都只用于评估进程内存，不能代替整个服务 cgroup 的用量。
+
+每轮日志输出状态和 HTML 文件路径。用 SSH 文件传输取回 HTML 即可，页面可离线筛选。没有长期监听的服务端口。建议首周检查内存峰值、覆盖率与原价差异。服务模板的内存软硬限制分别为 256M 和 512M。报告使用独立文件名，按批次编号选择最近的完成批次。报告会累积，不自动删除。数据库使用 SQLite 持久回滚日志，备份时使用 SQLite 备份功能。
 
 切回旧定时器时先停新 timer，再按之前记录的启用状态恢复旧 timer。保留双方应用和数据。不要同时持续运行两套定时采集。

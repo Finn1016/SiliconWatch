@@ -2,6 +2,7 @@
 [settings]
 universe = "rotate"
 delay_seconds = 3
+slot_times = [08:10:00, 14:10:00, 20:10:00, 23:10:00]
 discover_hours = [8,20]
 history_days = 30
 

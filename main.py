@@ -1,12 +1,14 @@
 """SiliconWatch CLI, Python 3.11+."""
 import argparse
+import atexit
+from bisect import bisect_right
 import contextlib
 import os
 from pathlib import Path
 import re
 import sys
 import tomllib
-from datetime import datetime
+from datetime import datetime, time
 from urllib.parse import urlsplit
 
 from engine import CN, connect, collect, Fetch
@@ -19,6 +21,22 @@ from catalog import rotation, candidates, inspect_product, local_items, subscrib
 from sources import Issue
 
 ROOT = Path(__file__).resolve().parent
+DEFAULT_TIMES = (time(8,10), time(14,10), time(20,10), time(23,10))
+
+
+def planned_slot(settings, now, slot=None):
+    times = settings.get("slot_times", DEFAULT_TIMES)
+    if not isinstance(times,(list,tuple)) or len(times)!=4 or not all(isinstance(t,time) for t in times) or sorted(set(times))!=list(times):
+        raise ValueError("slot_times 需按升序填写四个不同的 TOML 时间")
+    # Before the first trigger the latest scheduled run was yesterday's last one.
+    if slot is None:
+        slot = bisect_right(times, now.time()) or len(times)
+    return slot, times[slot-1]
+
+
+def log_peak():
+    import resource
+    print(f"peak_rss_kib={resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}", file=sys.stderr)
 
 
 def config(path, data=None):
@@ -75,18 +93,28 @@ def main():
     p.add_argument("--category",choices=CATEGORIES)
     p.add_argument("--sku",help="确认订阅的 SKU，须与商品页一致")
     p.add_argument("--universe",choices=["core","rotate","full"])
+    p.add_argument("--slot",type=int,choices=range(1,5),help="指定轮次及对应搜索计划，供 run / check 补跑")
     p.add_argument("--csv",type=Path)
     p.add_argument("--bundle",action="store_true",help="额外生成报表 ZIP")
     args = p.parse_args()
     cfg = config(args.config,args.data)
     settings = cfg["settings"]
     mode = args.universe or settings.get("universe","core")
-    hour = datetime.now(CN).hour
+    if args.action=="run" and sys.platform.startswith("linux"):
+        atexit.register(log_peak)
     if args.action in ("check","run"):
-        cfg=rotation(cfg,ROOT,mode,hour)
+        try:
+            slot, planned = planned_slot(settings, datetime.now(CN), args.slot)
+        except ValueError as exc:
+            p.error(str(exc))
+        cfg=rotation(cfg,ROOT,mode,slot)
+        discover = args.discover=="yes" or (args.discover=="auto" and planned.hour in settings.get("discover_hours",[]))
+        print(f"计划 {planned:%H:%M} 北京时间 · 第 {slot} 轮 · {mode} · 搜索 {'开' if discover else '关'}")
+    elif args.slot is not None:
+        p.error("--slot 仅适用于 run / check")
     if args.action=="check":
         print(f"配置有效 · {len(cfg.get('watch',[]))} 个固定商品 · "
-              f"{sum(map(len,cfg.get('search',{}).values()))} 组搜索")
+              f"{sum(map(len,cfg.get('search',{}).values()))} 组可用搜索")
         return 0
     args.data.mkdir(parents=True,exist_ok=True)
     with lock(args.data/"run.lock"), contextlib.closing(connect(args.data/"prices.sqlite3")) as db:
@@ -100,7 +128,7 @@ def main():
                 p.error(str(exc))
             return 0
         if args.action=="candidates":
-            for row in candidates(db,rotation(cfg,ROOT,"full",hour)):
+            for row in candidates(db,rotation(cfg,ROOT,"full")):
                 if not args.category or row["category"]==args.category:
                     print(row["category"],row["title"],row["url"])
             return 0
@@ -118,8 +146,6 @@ def main():
                 p.error(str(exc))
             return 0
         if args.action == "run":
-            discover = args.discover=="yes" or (args.discover=="auto" and
-                                                datetime.now(CN).hour in settings["discover_hours"])
             rid,status = collect(db,cfg,discover,Fetch(settings["delay_seconds"]))
         else:
             r = db.execute("SELECT id,status FROM runs WHERE finished IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
@@ -127,7 +153,7 @@ def main():
                 raise SystemExit("没有已完成批次")
             rid,status = r
             urls={s[0] for s in db.execute("SELECT url FROM attempts WHERE run=?",(rid,))}
-            cfg=rotation(cfg,ROOT,"full",hour,urls)
+            cfg=rotation(cfg,ROOT,"full",urls=urls)
         path = export(args.data,db,rid,cfg)
         if args.action=="run":
             notify(db,rid,cfg)

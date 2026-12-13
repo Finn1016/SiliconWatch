@@ -142,10 +142,18 @@ def fixed(dom, w):
                  kind="direct" if ok else "review", note="公开标价" if ok else "规格或 SKU 需复核")]
 
 
+def ambiguous_offer(cat, title):
+    if re.search(r"整机|主机|笔记本电脑|游戏本|板U|主板套装|主板\s*CPU|CPU\s*主板|主板\+|\+.*主板",title,re.I):
+        return True
+    if cat=="cpu":
+        return bool(re.search(r"\d{4,5}[A-Z]{0,3}\s*[/、]\s*(?:I[3579][ -]?)?\d{4,5}",title,re.I))
+    return False
+
+
 def classify(cat, title):
     """Search results stay leads even when the title appears unambiguous."""
     t = norm(title).upper()
-    if re.search(BAD + r'|整机|电脑主机|板U|主板套装|游戏主机|主板\+|\+.*主板', t):
+    if re.search(BAD,t) or ambiguous_offer(cat,t):
         return "条件或品相待查"
     if cat == "ram":
         if re.search(r"笔记本|SO-?DIMM|RDIMM|服务器|ECC|REG", re.sub(r"非ECC|NON[- ]?ECC","",t)):

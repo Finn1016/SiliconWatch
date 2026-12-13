@@ -75,13 +75,12 @@ def inspect_product(db, cfg, url, fetch, now):
     return title,sku,price
 
 
-def rotation(cfg, base, mode, hour, urls=None):
-    """Distribute whole comparison groups across four slots, not individual offers."""
+def rotation(cfg, base, mode, slot=1, urls=None):
+    """Keep subscriptions fixed and rotate extension groups across four 1-based slots."""
     import csv
     if mode == "core":
         return cfg
     current = list(cfg.get("watch",[]))
-    pinned = {(w["category"],w["group"]) for w in current}
     seen = {(urlsplit(w["url"]).hostname,str(w["sku"])) for w in current}
     groups = {}
     with (base/"catalog.tsv").open(encoding="utf-8",newline="") as src:
@@ -92,14 +91,10 @@ def rotation(cfg, base, mode, hour, urls=None):
             rec["match"] = re.escape(rec.pop("anchor").strip())
             groups.setdefault((rec["category"],rec["group"]),[]).append(rec)
     bins = [0]*4
-    slot = sum(hour >= t for t in (14,20,23))
-    for key,items in sorted(groups.items(),key=lambda kv:-len(kv[1])):
+    for items in sorted(groups.values(),key=len,reverse=True):
         chosen = bins.index(min(bins))
-        if key not in pinned:
-            bins[chosen]+=len(items)
-        if urls is not None:
-            current.extend(w for w in items if w["url"] in urls)
-        elif mode=="full" or key in pinned or slot==chosen:
+        bins[chosen]+=len(items)
+        if mode=="full" or slot==chosen+1:
             current.extend(items)
     if urls is not None:
         current=[w for w in current if w["url"] in urls]

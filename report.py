@@ -12,7 +12,7 @@ from market import analyse, intraday
 from picker import build
 from catalog import candidates, rotation
 from pathlib import Path
-from sources import CATEGORIES
+from sources import CATEGORIES, ambiguous_offer
 
 CSS="""
 *{box-sizing:border-box}body{margin:0;background:#10151c;color:#e5e9f2;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}
@@ -128,9 +128,47 @@ def compare(rows):
     return "".join(out)+"</table></section>"
 
 
-def render(db,rid,cfg,stats=None):
+def group_summary(cfg, direct):
+    expected=defaultdict(int)
+    for w in cfg.get("watch",[]):
+        expected[w["category"],w["group"]]+=1
+    prices=defaultdict(list)
+    for r in direct:
+        prices[r["category"],r["label"]].append(r["price"])
+    groups={}
+    for key,count in expected.items():
+        items=prices[key]
+        groups[key]=(count,len(items),min(items,default=None),
+                     median(items) if items else None,max(items,default=None))
+    return groups
+
+
+def lead_panel(leads):
+    clear,uncertain=[],[]
+    for r in leads:
+        label=r["label"]
+        # Old batches can have a model label even for a bundle or laptop.
+        if (label and "待查" not in label and label!="非普通台式条"
+                and not ambiguous_offer(r["category"],r["title"])):
+            clear.append(r)
+        else:
+            uncertain.append(r)
+    if not leads:
+        return "<p>本轮暂无可统计的促销线索。</p>"
+    summary=(f"<p>本轮 {len(leads)} 条线索，其中 <strong>{len(clear)} 条规格明确</strong>"
+             f"（{len(clear)/len(leads):.1%}）。按标题识别，排除标记已结束的活动，价格和购买条件仍需核实。</p>")
+    if clear:
+        summary+=table(clear,True)
+    if uncertain:
+        summary+=f"<details><summary>规格或购买条件待核实 · {len(uncertain)}</summary>{table(uncertain,True)}</details>"
+    return summary
+
+
+def render(db,rid,cfg,stats=None,groups=None):
     if stats is None:
         stats=analyse(db,rid,cfg)
+    if groups is None:
+        groups=group_summary(cfg,stats)
     run=db.execute("SELECT * FROM runs WHERE id=?",(rid,)).fetchone()
     days=cfg["settings"]["history_days"]
     first,series=aggregate(db,rid,days)
@@ -141,21 +179,16 @@ def render(db,rid,cfg,stats=None):
     leads=[r for r in data if r["kind"]=="lead" and "已结束" not in r["title"]]
     ended=[r for r in data if r["kind"]=="lead" and "已结束" in r["title"]]
     state={"ok":"已完成","partial":"部分缺失","failed":"本轮失败"}[run["status"]]
-    expected=defaultdict(int)
-    for w in cfg.get("watch",[]):
-        expected[w["category"],w["group"]]+=1
     cards=[]
-    for (cat,g),count in expected.items():
-        items=[r["price"] for r in direct if (r["category"],r["label"])==(cat,g)]
+    for (cat,g),(count,n,low,mid,_) in groups.items():
         pts=[series.get((cat,g,i)) for i in range(days)]
         target=cfg.get("targets",{}).get(g)
         memo=f"目标 ¥{target}" if target else ""
-        if target and items and min(items)<=target*100:
+        if target and low is not None and low<=target*100:
             memo+=" · 已达标，核对库存"
-        mid=money(median(items)) if items else "—"
-        note="暂无本轮标价" if not items else money(min(items))
-        cards.append(f"""<article data-cat="{cat}"><div class="line"><h3>{esc(g)}</h3><small>{len(items)}/{count} SKU</small></div>
-        <div class="line"><b>{note}</b><span style="color:#9dbaff">中位 {mid}</span></div>
+        note="暂无本轮标价" if low is None else money(low)
+        cards.append(f"""<article data-cat="{cat}"><div class="line"><h3>{esc(g)}</h3><small>{n}/{count} SKU</small></div>
+        <div class="line"><b>{note}</b><span style="color:#9dbaff">中位 {money(mid)}</span></div>
         {graph(pts,first)}<small>{CATEGORIES[cat]}　{esc(memo)}</small></article>""")
     health="".join(f"""<tr><td>{esc(r['scope'])}</td><td>{esc(r['task'])}</td>
         <td class="{'yes' if r['state'] in ('OK','EMPTY') else 'bad'}">{esc(r['state'])}</td><td>{r['n']}</td></tr>""" for r in attempts)
@@ -167,7 +200,7 @@ def render(db,rid,cfg,stats=None):
     plots=[]
     midnight=int(date(run['started']).replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
     ticks, quotes=intraday(db,rid,midnight)
-    for cat,label in expected:
+    for cat,label in groups:
         cells=""
         for ident,started in ticks:
             low,n=quotes.get((ident,cat,label),(None,0))
@@ -176,7 +209,7 @@ def render(db,rid,cfg,stats=None):
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SiliconWatch · {stamp}</title><style>{CSS}</style><main><header>
     <div><strong>SILICON / WATCH</strong><h1>硬件报价观察</h1></div><div>{stamp} 北京时间 · #{rid} · {state}
-    <p>本轮直采 {len(direct)}/{sum(expected.values())}　促销线索 {len(leads)}　待复核 {len(review)}</p></div></header>
+    <p>本轮直采 {len(direct)}/{len(cfg.get('watch',[]))}　促销线索 {len(leads)}　待复核 {len(review)}</p></div></header>
     <nav><button class="active" value="">全部</button>{controls}<input type="search" placeholder="筛选明细 / 型号 / SKU" aria-label="搜索明细"></nav>
     {msg}<h2>本轮公开标价</h2><p>单品页样本，不含运费。库存、地区及结算价未确认。样本少时请直接核对商品。</p>
     <p>近 {days} 天 · 每个 SKU 每日末次观测　<strong>● 最低</strong>　<span style="color:#9dbaff">● 中位</span>　缺采断线，悬停看数值</p>
@@ -190,7 +223,7 @@ def render(db,rid,cfg,stats=None):
     <h2>固定商品</h2>{table(direct)}
     <h2>待复核</h2>{table(review)}
     <h2>慢慢买 · 本轮促销线索</h2><p>原文可能含会员、起价、限时或历史促销。未计入上方统计。仅发现批次更新。</p>
-    {table(leads,True)}<details><summary>已结束的活动 · {len(ended)}</summary>{table(ended,True)}</details><footer>SiliconWatch　/　个人采购观察 · 点击标题回原页</footer></main><script>{JS}</script></html>"""
+    {lead_panel(leads)}<details><summary>已结束的活动 · {len(ended)}</summary>{table(ended,True)}</details><footer>SiliconWatch　/　个人采购观察 · 点击标题回原页</footer></main><script>{JS}</script></html>"""
 
 
 def safe(s):
@@ -202,12 +235,19 @@ def export(root,db,rid,cfg):
     out.mkdir(exist_ok=True)
     base=f"{rid:08d}-{uuid4().hex[:8]}"
     stats=analyse(db,rid,cfg)
-    content=render(db,rid,cfg,stats)
+    groups=group_summary(cfg,stats)
+    content=render(db,rid,cfg,stats,groups)
     root_dir=Path(__file__).resolve().parent
-    links=[]
+    group_file=base+"-groups.csv"
+    with (out/group_file).open("x",newline="",encoding="utf-8-sig") as f:
+        writer=csv.writer(f)
+        writer.writerow(["run","category","label","expected_count","sample_count","min_fen","median_fen","max_fen"])
+        for (cat,label),values in groups.items():
+            writer.writerow([rid,safe(cat),safe(label),*values])
+    links=[f'<a href="{group_file}" download>分组汇总 CSV ↓</a>']
     for suffix,title,items in [
         ("budget","选件与预算",stats),
-        ("candidates","候选商品",candidates(db,rotation(cfg,root_dir,"full",0)))
+        ("candidates","候选商品",candidates(db,rotation(cfg,root_dir,"full")))
     ]:
         if not items:
             continue
